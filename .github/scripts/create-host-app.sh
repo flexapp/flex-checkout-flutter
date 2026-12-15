@@ -39,6 +39,9 @@ else:
     patch("ios/Podfile", r"^# platform :ios, '[0-9.]+'", "platform :ios, '15.0'", re.M)
     patch("ios/Podfile", r"(flutter_additional_ios_build_settings\(target\)\n)",
           r"\1    target.build_configurations.each { |c| c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0' }\n")
+    # CocoaPods Trunk no longer gets new FlexCheckout versions, so resolve it from the public repo.
+    patch("ios/Podfile", r"(  use_frameworks!\n)",
+          r"\1  pod 'FlexCheckout', :git => 'https://github.com/flexapp/flex-checkout-ios.git'\n")
     pbx = "ios/Runner.xcodeproj/project.pbxproj"
     src = open(pbx).read()
     open(pbx, "w").write(re.sub(r"IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;", src))

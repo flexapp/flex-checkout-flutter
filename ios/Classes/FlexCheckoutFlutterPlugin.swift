@@ -29,6 +29,11 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         )
 
         registrar.register(
+            FlexSplitPaymentButtonFactory(),
+            withId: "com.flex.checkout/split-payment-button"
+        )
+
+        registrar.register(
             FlexStatusCardFactory(),
             withId: "com.flex.checkout/status-card"
         )
@@ -53,7 +58,9 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
             handleConfigureCheckout(args, result: result)
 
         case "openCheckout":
-            Flex.instance.openCheckout()
+            let productType = ((call.arguments as? [String: Any])?["productType"] as? String)
+                .flatMap { ProductType(rawValue: $0) }
+            Flex.instance.openCheckout(productType: productType)
             result(nil)
 
         case "closeCheckout":
@@ -77,19 +84,40 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
     // MARK: - Initialize
 
     private func handleInitialize(_ args: [String: Any], result: @escaping FlutterResult) {
-        let clientId = args["clientId"] as? String ?? ""
         let envString = args["environment"] as? String ?? "int"
         let e2e = args["e2e"] as? Bool ?? false
         let logs = args["logs"] as? Bool ?? false
-        let customComponents = args["customComponents"] as? Bool ?? false
+
+        let options = FlexOptions(
+            logoUrl: args["logoUrl"] as? String,
+            customComponents: args["customComponents"] as? Bool
+        )
 
         let environment = FlexEnvironment(rawValue: envString) ?? .int
-        let config = FlexConfig(
-            clientId: clientId,
-            environment: environment,
-            customComponents: customComponents,
-            developer: (logs || e2e) ? FlexDeveloperConfig(logs: logs, e2e: e2e) : nil
-        )
+        let developer = (logs || e2e) ? FlexDeveloperConfig(logs: logs, e2e: e2e) : nil
+        let config: FlexConfig
+        if let clientIds = args["clientIds"] as? [String: String] {
+            // The default product has to be one that has a client ID, so a payment-only
+            // integration makes payment the default.
+            let paymentOnly = (clientIds["rent"] ?? "").isEmpty && !(clientIds["payment"] ?? "").isEmpty
+            config = FlexConfig(
+                clientId: [
+                    .rent: clientIds["rent"] ?? "",
+                    .payment: clientIds["payment"] ?? "",
+                ],
+                type: paymentOnly ? .payment : .rent,
+                environment: environment,
+                developer: developer,
+                options: options
+            )
+        } else {
+            config = FlexConfig(
+                clientId: args["clientId"] as? String ?? "",
+                environment: environment,
+                developer: developer,
+                options: options
+            )
+        }
 
         // Attribute analytics events to the Flutter wrapper (SDK-1146); nil falls
         // back to the native iOS defaults.
@@ -99,23 +127,26 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
 
         let sdk = Flex.initialize(config: config, wrapper: wrapper)
 
-        // Register a token loader that calls back into Dart when a token is needed.
-        sdk.loadToken { [weak self] in
-            guard let self else { throw FlexError.emptyToken }
-            return try await self.requestTokenFromDart()
+        // Register one token loader per product; each calls back into Dart when
+        // a token is needed.
+        for productType in [ProductType.rent, ProductType.payment] {
+            sdk.loadToken({ [weak self] in
+                guard let self else { throw FlexError.emptyToken }
+                return try await self.requestTokenFromDart(productType: productType)
+            }, productType: productType)
         }
 
         result(nil)
     }
 
-    private func requestTokenFromDart() async throws -> String {
+    private func requestTokenFromDart(productType: ProductType) async throws -> String {
         return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.main.async { [weak self] in
                 guard let self else {
                     continuation.resume(throwing: FlexError.emptyToken)
                     return
                 }
-                self.channel.invokeMethod("tokenLoader", arguments: nil) { response in
+                self.channel.invokeMethod("tokenLoader", arguments: ["productType": productType.rawValue]) { response in
                     if let token = response as? String, !token.isEmpty {
                         continuation.resume(returning: token)
                     } else {
@@ -133,21 +164,26 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
 
         Flex.instance.checkout(CheckoutConfig(
             interstitial: interstitial,
-            onClose: { [weak self] in
-                self?.eventSink?(["type": "close"])
+            onClose: { [weak self] productType in
+                self?.eventSink?(["type": "close", "productType": productType.rawValue])
             },
-            onError: { [weak self] error in
-                self?.eventSink?(["type": "error", "error": error])
+            onError: { [weak self] error, productType in
+                self?.eventSink?([
+                    "type": "error",
+                    "error": error,
+                    "productType": productType.rawValue,
+                ])
             },
             onEvent: { [weak self] event in
                 self?.eventSink?([
                     "type": "event",
                     "eventType": event.type.rawValue,
                     "data": ["autopayEnabled": event.data.autopayEnabled],
+                    "productType": event.productType.rawValue,
                 ])
             },
-            onOpen: { [weak self] in
-                self?.eventSink?(["type": "open"])
+            onOpen: { [weak self] productType in
+                self?.eventSink?(["type": "open", "productType": productType.rawValue])
             }
         ))
 

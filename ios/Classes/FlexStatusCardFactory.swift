@@ -9,7 +9,8 @@ class FlexStatusCardFactory: NSObject, FlutterPlatformViewFactory {
         viewIdentifier viewId: Int64,
         arguments args: Any?
     ) -> FlutterPlatformView {
-        return FlexStatusCardNativeView(frame: frame)
+        let params = args as? [String: Any] ?? [:]
+        return FlexStatusCardNativeView(frame: frame, params: params)
     }
 
     func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
@@ -21,8 +22,9 @@ private class FlexStatusCardNativeView: NSObject, FlutterPlatformView {
 
     private let cardView: FlexStatusCardView
 
-    init(frame: CGRect) {
-        self.cardView = FlexStatusCardView(config: StatusCardConfig())
+    init(frame: CGRect, params: [String: Any]) {
+        let productType = (params["productType"] as? String).flatMap { ProductType(rawValue: $0) }
+        self.cardView = FlexStatusCardView(config: StatusCardConfig(productType: productType))
         self.cardView.frame = frame
         self.cardView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         super.init()

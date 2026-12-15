@@ -6,10 +6,13 @@ import com.flex.checkout.Flex
 import com.flex.checkout.configuration.CheckoutConfig
 import com.flex.checkout.configuration.FlexConfig
 import com.flex.checkout.configuration.FlexDeveloperConfig
+import com.flex.checkout.configuration.FlexOptions
 import com.flex.checkout.configuration.FlexWrapperInfo
 import com.flex.checkout.configuration.FlexWrapperPlatform
+import com.flex.checkout.configuration.OnCheckoutErrorWithProductListener
 import com.flex.checkout.types.FlexEnvironment
 import com.flex.checkout.types.FlexInternalWrapperApi
+import com.flex.checkout.types.ProductType
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -51,6 +54,11 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
         binding.platformViewRegistry.registerViewFactory(
             "com.flex.checkout/split-rent-button",
             FlexSplitRentButtonFactory { activity }
+        )
+
+        binding.platformViewRegistry.registerViewFactory(
+            "com.flex.checkout/split-payment-button",
+            FlexSplitPaymentButtonFactory { activity }
         )
 
         binding.platformViewRegistry.registerViewFactory(
@@ -109,7 +117,9 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
                         null,
                     )
                 } else {
-                    Flex.instance.openCheckout(act)
+                    val productType = ((call.arguments as? Map<*, *>)?.get("productType") as? String)
+                        ?.let(::parseProductType)
+                    Flex.instance.openCheckout(act, productType)
                     result.success(null)
                 }
             }
@@ -135,19 +145,35 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
 
     @OptIn(FlexInternalWrapperApi::class)
     private fun handleInitialize(args: Map<*, *>, result: Result) {
-        val clientId = args["clientId"] as? String ?: ""
         val envString = args["environment"] as? String ?: "int"
         val e2e = args["e2e"] as? Boolean ?: false
         val logs = args["logs"] as? Boolean ?: false
-        val customComponents = args["customComponents"] as? Boolean ?: false
 
         val environment = FlexEnvironment.fromString(envString) ?: FlexEnvironment.INT
-        val config = FlexConfig(
-            clientId = clientId,
-            environment = environment,
-            customComponents = customComponents,
-            developer = if (logs || e2e) FlexDeveloperConfig(logs = logs, e2e = e2e) else null,
+        val developer = if (logs || e2e) FlexDeveloperConfig(logs = logs, e2e = e2e) else null
+        val options = FlexOptions(
+            logoUrl = args["logoUrl"] as? String,
+            customComponents = args["customComponents"] as? Boolean,
         )
+        val clientIds = args["clientIds"] as? Map<*, *>
+        val config = if (clientIds != null) {
+            FlexConfig(
+                clientIdByProductType = mapOf(
+                    ProductType.RENT to (clientIds["rent"] as? String ?: ""),
+                    ProductType.PAYMENT to (clientIds["payment"] as? String ?: ""),
+                ),
+                environment = environment,
+                developer = developer,
+                options = options,
+            )
+        } else {
+            FlexConfig(
+                clientId = args["clientId"] as? String ?: "",
+                environment = environment,
+                developer = developer,
+                options = options,
+            )
+        }
 
         // Attribute analytics events to the Flutter wrapper (SDK-1146); null falls
         // back to the native Android defaults.
@@ -156,17 +182,19 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
 
         val sdk = Flex.initialize(appContext, config, wrapper)
 
-        sdk.loadToken {
-            requestTokenFromDart()
+        // Register one token loader per product; each calls back into Dart when
+        // a token is needed.
+        for (productType in ProductType.values()) {
+            sdk.loadToken({ requestTokenFromDart(productType) }, productType)
         }
 
         result.success(null)
     }
 
-    private suspend fun requestTokenFromDart(): String {
+    private suspend fun requestTokenFromDart(productType: ProductType): String {
         return suspendCancellableCoroutine { continuation ->
             scope.launch(Dispatchers.Main) {
-                channel.invokeMethod("tokenLoader", null, object : Result {
+                channel.invokeMethod("tokenLoader", mapOf("productType" to productType.wireValue()), object : Result {
                     override fun success(response: Any?) {
                         val token = response as? String
                         if (!token.isNullOrEmpty()) {
@@ -204,14 +232,24 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
         Flex.instance.checkout(
             CheckoutConfig(
                 interstitial = interstitial,
-                onOpen = {
-                    eventSink?.success(mapOf("type" to "open"))
+                onOpen = { productType ->
+                    eventSink?.success(
+                        mapOf("type" to "open", "productType" to productType.wireValue())
+                    )
                 },
-                onClose = {
-                    eventSink?.success(mapOf("type" to "close"))
+                onClose = { productType ->
+                    eventSink?.success(
+                        mapOf("type" to "close", "productType" to productType.wireValue())
+                    )
                 },
-                onError = { error ->
-                    eventSink?.success(mapOf("type" to "error", "error" to error))
+                onError = OnCheckoutErrorWithProductListener { error, productType ->
+                    eventSink?.success(
+                        mapOf(
+                            "type" to "error",
+                            "error" to error,
+                            "productType" to productType.wireValue(),
+                        )
+                    )
                 },
                 onEvent = { event ->
                     eventSink?.success(
@@ -219,6 +257,7 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
                             "type" to "event",
                             "eventType" to event.type.value,
                             "data" to mapOf("autopayEnabled" to event.data.autopayEnabled),
+                            "productType" to event.productType.wireValue(),
                         )
                     )
                 }
@@ -237,4 +276,19 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
     override fun onCancel(arguments: Any?) {
         eventSink = null
     }
+
+    // MARK: - Product type
+
+    private fun parseProductType(value: String): ProductType? =
+        when (value) {
+            "rent" -> ProductType.RENT
+            "payment" -> ProductType.PAYMENT
+            else -> null
+        }
+
+    private fun ProductType.wireValue(): String =
+        when (this) {
+            ProductType.RENT -> "rent"
+            ProductType.PAYMENT -> "payment"
+        }
 }
