@@ -87,6 +87,7 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         let envString = args["environment"] as? String ?? "int"
         let e2e = args["e2e"] as? Bool ?? false
         let logs = args["logs"] as? Bool ?? false
+        let remoteSandboxLogs = args["remoteSandboxLogs"] as? Bool ?? false
 
         let options = FlexOptions(
             logoUrl: args["logoUrl"] as? String,
@@ -94,7 +95,9 @@ public class FlexCheckoutFlutterPlugin: NSObject, FlutterPlugin, FlutterStreamHa
         )
 
         let environment = FlexEnvironment(rawValue: envString) ?? .int
-        let developer = (logs || e2e) ? FlexDeveloperConfig(logs: logs, e2e: e2e) : nil
+        let developer = (logs || e2e || remoteSandboxLogs)
+            ? FlexDeveloperConfig(logs: logs, e2e: e2e, remoteSandboxLogs: remoteSandboxLogs)
+            : nil
         let config: FlexConfig
         if let clientIds = args["clientIds"] as? [String: String] {
             // The default product has to be one that has a client ID, so a payment-only
