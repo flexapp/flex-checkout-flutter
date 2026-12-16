@@ -3,6 +3,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'types.dart';
+
 /// A pre-built card that shows the Flex logo, a line of body copy, and a CTA
 /// that opens the Flex Checkout flow when tapped.
 ///
@@ -19,11 +21,15 @@ class FlexStatusCard extends StatelessWidget {
   /// clips on narrow layouts.
   final double height;
 
+  /// Which product the card opens. Leave `null` for rent.
+  final ProductType? productType;
+
   /// Whether the card is visible. Defaults to true.
   final bool visible;
 
   const FlexStatusCard({
     this.height = 210,
+    this.productType,
     this.visible = true,
     super.key,
   });
@@ -32,7 +38,9 @@ class FlexStatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     const viewType = 'com.flex.checkout/status-card';
 
-    const creationParams = <String, dynamic>{};
+    final creationParams = <String, dynamic>{
+      if (productType != null) 'productType': productType!.value,
+    };
 
     // Forward touches to the native card. Without this, Flutter's gesture
     // arena wins by default and the native tap handler never fires.

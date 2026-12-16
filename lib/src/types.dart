@@ -11,6 +11,22 @@ enum FlexEnvironment {
   String get value => name;
 }
 
+/// The Flex product a checkout, token loader or event belongs to.
+enum ProductType {
+  rent,
+  payment;
+
+  String get value => name;
+
+  static ProductType fromValue(String value) {
+    return switch (value) {
+      'rent' => ProductType.rent,
+      'payment' => ProductType.payment,
+      _ => throw ArgumentError('Unknown ProductType: $value'),
+    };
+  }
+}
+
 /// Event types emitted during the checkout flow.
 enum ModalEventType {
   onboardingCompleted,
@@ -56,6 +72,10 @@ enum SplitRentButtonVariant {
       };
 }
 
+/// Visual layout of [FlexSplitPaymentButton]. Same styles as
+/// [SplitRentButtonVariant].
+typedef SplitPaymentButtonVariant = SplitRentButtonVariant;
+
 /// Corner radius of the [SplitRentButtonVariant.defaultVariant] button.
 ///
 /// Ignored for [SplitRentButtonVariant.listItem].
@@ -66,6 +86,10 @@ enum SplitRentButtonRadius {
 
   String get value => name;
 }
+
+/// Corner radius of [FlexSplitPaymentButton]. Same values as
+/// [SplitRentButtonRadius].
+typedef SplitPaymentButtonRadius = SplitRentButtonRadius;
 
 /// Color scheme of the [SplitRentButtonVariant.defaultVariant] button.
 ///
@@ -79,6 +103,10 @@ enum SplitRentButtonColor {
 
   String get value => name;
 }
+
+/// Color scheme of [FlexSplitPaymentButton]. Same values as
+/// [SplitRentButtonColor].
+typedef SplitPaymentButtonColor = SplitRentButtonColor;
 
 /// Developer-only configuration options for the Flex Checkout SDK.
 ///
@@ -97,40 +125,97 @@ class FlexDeveloperConfig {
   });
 }
 
+/// Optional settings for the SDK. Only include what you want to change.
+class FlexOptions {
+  /// The address of your logo, shown on the payment screen next to the Flex
+  /// logo. Must be `https`. Leave `null` to show the default.
+  final String? logoUrl;
+
+  /// Enable custom component overrides (e.g. LD-gated split rent button
+  /// label). When it is not set, it is `false`.
+  final bool? customComponents;
+
+  const FlexOptions({this.logoUrl, this.customComponents});
+}
+
 /// SDK initialization configuration.
 class FlexConfig {
-  /// Your Flex client ID.
-  final String clientId;
+  /// The client ID used for both products. `null` when the config was built
+  /// with [FlexConfig.perProduct].
+  final String? clientId;
+
+  /// The client ID for rent. Set only by [FlexConfig.perProduct].
+  final String? rentClientId;
+
+  /// The client ID for payment. Set only by [FlexConfig.perProduct].
+  final String? paymentClientId;
 
   /// The target environment. Defaults to [FlexEnvironment.int].
   final FlexEnvironment environment;
 
   /// Enable custom component overrides (e.g. LD-gated split rent button label).
   /// Defaults to false.
+  @Deprecated('Pass it as options: FlexOptions(customComponents: ...) instead.')
   final bool customComponents;
+
+  /// Optional settings. See [FlexOptions].
+  final FlexOptions? options;
 
   /// Developer-only configuration options (e2e mode, verbose logging, etc.).
   ///
   /// Leave `null` (the default) in production builds.
   final FlexDeveloperConfig? developer;
 
+  /// Uses one client ID for both products.
   const FlexConfig({
-    required this.clientId,
+    required String this.clientId,
     this.environment = FlexEnvironment.int,
+    @Deprecated('Pass it as options: FlexOptions(customComponents: ...) instead.')
     this.customComponents = false,
     this.developer,
-  });
+    this.options,
+  })  : rentClientId = null,
+        paymentClientId = null;
+
+  /// Uses a separate client ID for each product. A product left out has no
+  /// client ID, so opening it reports an error. Give at least one.
+  const FlexConfig.perProduct({
+    this.rentClientId,
+    this.paymentClientId,
+    this.environment = FlexEnvironment.int,
+    @Deprecated('Pass it as options: FlexOptions(customComponents: ...) instead.')
+    this.customComponents = false,
+    this.developer,
+    this.options,
+  })  : clientId = null,
+        assert(
+          rentClientId != null || paymentClientId != null,
+          'Give at least one of rentClientId and paymentClientId.',
+        );
 
   Map<String, dynamic> toMap() => {
-        'clientId': clientId,
+        if (clientId != null)
+          'clientId': clientId
+        else
+          'clientIds': {
+            'rent': rentClientId ?? '',
+            'payment': paymentClientId ?? '',
+          },
         'environment': environment.value,
         'e2e': developer?.e2e ?? false,
         'logs': developer?.logs ?? false,
-        'customComponents': customComponents,
+        // `options` wins over the deprecated top-level field.
+        // ignore: deprecated_member_use_from_same_package
+        'customComponents': options?.customComponents ?? customComponents,
+        'logoUrl': options?.logoUrl,
       };
 }
 
 /// Checkout lifecycle callbacks.
+///
+/// The default constructor takes callbacks that ignore the product. Use
+/// [CheckoutConfig.perProduct] for callbacks that are told which product the
+/// checkout is for. Give one or the other.
 class CheckoutConfig {
   /// Show an interstitial loading screen while the checkout loads. Defaults to true.
   final bool interstitial;
@@ -145,7 +230,13 @@ class CheckoutConfig {
   final void Function(String error)? onError;
 
   /// Called when a checkout event occurs (e.g. onboarding or payment completed).
+  /// The event carries its [ModalEvent.productType].
   final void Function(ModalEvent event)? onEvent;
+
+  final void Function(ProductType productType)? _onOpenForProduct;
+  final void Function(ProductType productType)? _onCloseForProduct;
+  final void Function(String error, ProductType productType)?
+      _onErrorForProduct;
 
   const CheckoutConfig({
     this.interstitial = true,
@@ -153,7 +244,42 @@ class CheckoutConfig {
     this.onClose,
     this.onError,
     this.onEvent,
-  });
+  })  : _onOpenForProduct = null,
+        _onCloseForProduct = null,
+        _onErrorForProduct = null;
+
+  /// Like the default constructor, but [onOpen], [onClose] and [onError] are
+  /// told which product the checkout is for.
+  const CheckoutConfig.perProduct({
+    this.interstitial = true,
+    void Function(ProductType productType)? onOpen,
+    void Function(ProductType productType)? onClose,
+    void Function(String error, ProductType productType)? onError,
+    this.onEvent,
+  })  : onOpen = null,
+        onClose = null,
+        onError = null,
+        _onOpenForProduct = onOpen,
+        _onCloseForProduct = onClose,
+        _onErrorForProduct = onError;
+
+  /// Calls the open callback. Used by the plugin.
+  void notifyOpen(ProductType productType) {
+    onOpen?.call();
+    _onOpenForProduct?.call(productType);
+  }
+
+  /// Calls the close callback. Used by the plugin.
+  void notifyClose(ProductType productType) {
+    onClose?.call();
+    _onCloseForProduct?.call(productType);
+  }
+
+  /// Calls the error callback. Used by the plugin.
+  void notifyError(String error, ProductType productType) {
+    onError?.call(error);
+    _onErrorForProduct?.call(error, productType);
+  }
 }
 
 /// Optional sizing for the [FlexSplitRentButton].
@@ -183,12 +309,21 @@ class ModalEvent {
   final ModalEventType type;
   final ModalEventData data;
 
-  const ModalEvent({required this.type, required this.data});
+  /// The product this event belongs to. Defaults to [ProductType.rent].
+  final ProductType productType;
+
+  const ModalEvent({
+    required this.type,
+    required this.data,
+    this.productType = ProductType.rent,
+  });
 
   factory ModalEvent.fromMap(Map<Object?, Object?> map) {
     return ModalEvent(
       type: ModalEventType.fromRawValue(map['eventType'] as String? ?? ''),
       data: ModalEventData.fromMap(map['data'] as Map<Object?, Object?>? ?? {}),
+      productType:
+          ProductType.fromValue(map['productType'] as String? ?? 'rent'),
     );
   }
 }

@@ -11,7 +11,8 @@ class FlexSDK {
   static const _channel = MethodChannel('com.flex.checkout/methods');
   static const _eventChannel = EventChannel('com.flex.checkout/events');
 
-  Future<String> Function()? _tokenLoader;
+  Future<String> Function()? _defaultTokenLoader;
+  final Map<ProductType, Future<String> Function()> _tokenLoaders = {};
   CheckoutConfig? _checkoutConfig;
   StreamSubscription<dynamic>? _eventSubscription;
 
@@ -31,7 +32,10 @@ class FlexSDK {
 
   Future<dynamic> _handleNativeCall(MethodCall call) async {
     if (call.method == 'tokenLoader') {
-      final loader = _tokenLoader;
+      final args = call.arguments as Map<Object?, Object?>?;
+      final productType =
+          ProductType.fromValue(args?['productType'] as String? ?? 'rent');
+      final loader = _tokenLoaders[productType] ?? _defaultTokenLoader;
       if (loader == null) {
         throw PlatformException(
           code: 'NO_TOKEN_LOADER',
@@ -47,8 +51,19 @@ class FlexSDK {
   ///
   /// The SDK calls this loader when it needs a token to open the checkout flow.
   /// Must be called before the user taps [FlexSplitRentButton].
-  void loadToken(Future<String> Function() loader) {
-    _tokenLoader = loader;
+  ///
+  /// Without [productType], the loader is used for both products, unless a
+  /// product has its own loader. With [productType], the loader is used for
+  /// that product only.
+  void loadToken(
+    Future<String> Function() loader, {
+    ProductType? productType,
+  }) {
+    if (productType == null) {
+      _defaultTokenLoader = loader;
+    } else {
+      _tokenLoaders[productType] = loader;
+    }
   }
 
   /// Sets the checkout configuration and lifecycle callbacks.
@@ -67,13 +82,16 @@ class FlexSDK {
     _eventSubscription = _eventChannel.receiveBroadcastStream().listen(
       (event) {
         final map = event as Map<Object?, Object?>;
+        final productType =
+            ProductType.fromValue(map['productType'] as String? ?? 'rent');
         switch (map['type'] as String?) {
           case 'open':
-            _checkoutConfig?.onOpen?.call();
+            _checkoutConfig?.notifyOpen(productType);
           case 'close':
-            _checkoutConfig?.onClose?.call();
+            _checkoutConfig?.notifyClose(productType);
           case 'error':
-            _checkoutConfig?.onError?.call(map['error'] as String? ?? '');
+            final error = map['error'] as String? ?? '';
+            _checkoutConfig?.notifyError(error, productType);
           case 'event':
             _checkoutConfig?.onEvent?.call(ModalEvent.fromMap(map));
         }
@@ -82,15 +100,19 @@ class FlexSDK {
     );
   }
 
-  /// Programmatically opens the checkout flow.
+  /// Programmatically opens the checkout flow for [productType]. Leave it
+  /// `null` to open rent. Asking for the other product while checkout is open
+  /// switches to it.
   ///
   /// Call [loadToken] and [checkout] first. The native bottom sheet is
   /// presented on the current top view controller (iOS) / activity (Android).
   /// Most apps don't need this — [FlexSplitRentButton] taps trigger
   /// `openCheckout` internally. Use it only when you have a custom entry
   /// point.
-  void openCheckout() {
-    _channel.invokeMethod<void>('openCheckout');
+  void openCheckout({ProductType? productType}) {
+    _channel.invokeMethod<void>('openCheckout', {
+      'productType': productType?.value,
+    });
   }
 
   /// Programmatically closes the checkout flow if it is currently open.
@@ -123,7 +145,8 @@ class FlexSDK {
     _eventSubscription?.cancel();
     _eventSubscription = null;
     _checkoutConfig = null;
-    _tokenLoader = null;
+    _defaultTokenLoader = null;
+    _tokenLoaders.clear();
     _channel.invokeMethod<void>('cleanup');
     // Clear the Dart-side singleton so the next call to Flex.initialize
     // actually creates a fresh FlexSDK rather than returning this stale one.
