@@ -6,7 +6,7 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  flex_checkout_flutter: ^1.4.0
+  flex_checkout_flutter: ^1.5.0
 ```
 
 On iOS, add the Flex iOS SDK to your `ios/Podfile` inside `target 'Runner'`, then run `pod install`:
