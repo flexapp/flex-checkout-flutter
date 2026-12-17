@@ -119,9 +119,14 @@ class FlexDeveloperConfig {
   /// Enable verbose SDK logging. Only active in non-production environments.
   final bool logs;
 
+  /// Opt-in to sending remote error logs to the Flex backend outside prod.
+  /// Defaults to false.
+  final bool remoteSandboxLogs;
+
   const FlexDeveloperConfig({
     this.e2e = false,
     this.logs = false,
+    this.remoteSandboxLogs = false,
   });
 }
 
@@ -161,7 +166,7 @@ class FlexConfig {
   /// Optional settings. See [FlexOptions].
   final FlexOptions? options;
 
-  /// Developer-only configuration options (e2e mode, verbose logging, etc.).
+  /// Developer-only configuration options (e2e mode, verbose logging, remote sandbox logs).
   ///
   /// Leave `null` (the default) in production builds.
   final FlexDeveloperConfig? developer;
@@ -204,6 +209,7 @@ class FlexConfig {
         'environment': environment.value,
         'e2e': developer?.e2e ?? false,
         'logs': developer?.logs ?? false,
+        'remoteSandboxLogs': developer?.remoteSandboxLogs ?? false,
         // `options` wins over the deprecated top-level field.
         // ignore: deprecated_member_use_from_same_package
         'customComponents': options?.customComponents ?? customComponents,

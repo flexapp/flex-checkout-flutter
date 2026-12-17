@@ -68,8 +68,8 @@ void main() {
     });
 
     test('sends an empty string for a product left out', () {
-      final map = const FlexConfig.perProduct(paymentClientId: 'payment-id')
-          .toMap();
+      final map =
+          const FlexConfig.perProduct(paymentClientId: 'payment-id').toMap();
       expect(map['clientIds'], {'rent': '', 'payment': 'payment-id'});
     });
 
@@ -120,7 +120,8 @@ void main() {
       );
     });
 
-    test('options.customComponents wins over the deprecated field, even false', () {
+    test('options.customComponents wins over the deprecated field, even false',
+        () {
       expect(
         const FlexConfig(
           clientId: 'test-id',
@@ -200,7 +201,8 @@ void main() {
           'https://example.com/logo.png');
     });
 
-    test('passes the deprecated customComponents to native initialize', () async {
+    test('passes the deprecated customComponents to native initialize',
+        () async {
       await FlexSDK.create(
         const FlexConfig(clientId: 'test-id', customComponents: true),
       );
@@ -219,6 +221,37 @@ void main() {
       expect(args['environment'], equals('qa'));
       expect(args['customComponents'], isTrue);
       expect(args['logs'], isTrue);
+    });
+
+    test('passes remoteSandboxLogs to native initialize', () async {
+      await FlexSDK.create(const FlexConfig(
+        clientId: 'abc',
+        developer: FlexDeveloperConfig(remoteSandboxLogs: true),
+      ));
+      final args = calls.first.arguments as Map;
+      expect(args['remoteSandboxLogs'], isTrue);
+      expect(args['logs'], isFalse);
+      expect(args['e2e'], isFalse);
+    });
+
+    test('sends remoteSandboxLogs false by default', () async {
+      await FlexSDK.create(const FlexConfig(clientId: 'abc'));
+      expect((calls.first.arguments as Map)['remoteSandboxLogs'], isFalse);
+    });
+
+    test('still sends logs and e2e alongside remoteSandboxLogs', () async {
+      await FlexSDK.create(const FlexConfig(
+        clientId: 'abc',
+        developer: FlexDeveloperConfig(
+          logs: true,
+          e2e: true,
+          remoteSandboxLogs: true,
+        ),
+      ));
+      final args = calls.first.arguments as Map;
+      expect(args['logs'], isTrue);
+      expect(args['e2e'], isTrue);
+      expect(args['remoteSandboxLogs'], isTrue);
     });
   });
 
@@ -260,7 +293,8 @@ void main() {
       });
       messenger.setMockStreamHandler(
         eventChannel,
-        MockStreamHandler.inline(onListen: (arguments, events) => sink = events),
+        MockStreamHandler.inline(
+            onListen: (arguments, events) => sink = events),
       );
     });
 
@@ -329,8 +363,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     }
 
-    test('callbacks from the default constructor ignore the product',
-        () async {
+    test('callbacks from the default constructor ignore the product', () async {
       final log = <String>[];
       await runEvents(CheckoutConfig(
         onOpen: () => log.add('open'),

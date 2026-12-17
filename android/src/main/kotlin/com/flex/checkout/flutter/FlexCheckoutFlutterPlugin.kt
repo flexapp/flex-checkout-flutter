@@ -148,9 +148,14 @@ class FlexCheckoutFlutterPlugin : FlutterPlugin, MethodCallHandler, ActivityAwar
         val envString = args["environment"] as? String ?: "int"
         val e2e = args["e2e"] as? Boolean ?: false
         val logs = args["logs"] as? Boolean ?: false
+        val remoteSandboxLogs = args["remoteSandboxLogs"] as? Boolean ?: false
 
         val environment = FlexEnvironment.fromString(envString) ?: FlexEnvironment.INT
-        val developer = if (logs || e2e) FlexDeveloperConfig(logs = logs, e2e = e2e) else null
+        val developer = if (logs || e2e || remoteSandboxLogs) {
+            FlexDeveloperConfig(logs = logs, e2e = e2e, remoteSandboxLogs = remoteSandboxLogs)
+        } else {
+            null
+        }
         val options = FlexOptions(
             logoUrl = args["logoUrl"] as? String,
             customComponents = args["customComponents"] as? Boolean,
