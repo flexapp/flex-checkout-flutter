@@ -1,3 +1,10 @@
+## 1.5.0
+
+- Add payment, and rent and payment together: a `ProductType` enum, `FlexConfig.perProduct` for a separate client ID per product, `loadToken(loader, productType: ...)`, `openCheckout(productType: ...)`, `CheckoutConfig.perProduct` (callbacks receive the product), `ModalEvent.productType`, the `FlexSplitPaymentButton` widget, and an optional `productType` on `FlexStatusCard` (SDK-742).
+- Add `FlexOptions` (`logoUrl`, `customComponents`) passed as `options`. The top-level `customComponents` is deprecated; `options.customComponents` wins when both are set.
+- Token and checkout-load failures are now reported to Flex so they can be investigated without reproducing them. Messages are fixed text and only an allow-listed set of fields is sent. Reports are always sent against prod; outside prod nothing is sent unless `FlexDeveloperConfig(remoteSandboxLogs: true)` is set (SDK-430).
+- Adopt Android SDK 1.10.0 and iOS SDK 1.9.0. CocoaPods Trunk no longer gets new FlexCheckout versions, so the app's iOS Podfile needs `pod 'FlexCheckout', :git => 'https://github.com/flexapp/flex-checkout-ios.git'`.
+
 ## 1.4.0
 
 - Add `ModalEventType.additionalVerificationRequired` for the new non-terminal `MODAL_ADDITIONAL_VERIFICATION_REQUIRED` checkout event (SDK-1285).
